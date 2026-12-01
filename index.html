@@ -7,7 +7,7 @@
   <title>JamesTech Budget</title>
   <link rel="stylesheet" href="styles.css">
   <script src="cloud-config.js" defer></script>
-  <script src="app.js?v=ira-projections" defer></script>
+  <script src="app.js?v=week-start" defer></script>
 </head>
 <body>
   <div class="watermark" aria-hidden="true">jamestech</div>
@@ -105,6 +105,17 @@
         <form id="pay-schedule" class="fields">
           <label>I get paid<select name="frequency"><option value="weekly">Weekly</option><option value="biweekly">Every 2 weeks</option></select></label>
           <label>First scheduled payday<input name="date" type="date" min="1900-01-01" max="9998-12-31"></label>
+          <label>Budget week starts on
+            <select name="weekStartsOn">
+              <option value="1">Monday</option>
+              <option value="2">Tuesday</option>
+              <option value="3">Wednesday</option>
+              <option value="4">Thursday</option>
+              <option value="5">Friday</option>
+              <option value="6">Saturday</option>
+              <option value="0">Sunday</option>
+            </select>
+          </label>
           <div><button type="submit">Save pay schedule</button></div>
         </form>
         <h2 class="savings-heading">Savings goal</h2>

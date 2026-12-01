@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  // Shared settings and local calendar helpers (weeks run Monday–Sunday).
+  // Shared settings and local calendar helpers.
+  const defaultWeekStart = 1;
   const storageKey = "jamestech-budget-v1";
   const categories = ["Food", "Gas", "Bills", "Subscriptions", "Entertainment", "Other"];
   const colors = ["#76ebbb", "#82b1ff", "#ffc978", "#c3a5ff", "#ff9cad", "#a9bbcc"];
@@ -32,9 +33,9 @@
     return dateKey(date);
   }
 
-  function monday(key) {
+  function startOfWeek(key, weekday = state.weekStartsOn ?? defaultWeekStart) {
     const day = new Date(key + "T12:00:00").getDay();
-    return offsetDate(key, -((day + 6) % 7));
+    return offsetDate(key, -((day - weekday + 7) % 7));
   }
 
   function validDate(key) {
@@ -56,6 +57,7 @@
   const payWeeks = entry => entry.frequency === "biweekly" ? 2 : 1;
   const validSavingPlan = plan => plan && validMode(plan.mode) &&
     validNumber(plan.value, plan.mode === "percent" ? 100 : 1000000);
+  const validWeekStart = value => Number.isInteger(value) && value >= 0 && value <= 6;
   const validSchedule = plan => plan === undefined || (plan &&
     validCadence(plan.frequency) && (plan.date === null || validDate(plan.date)));
   const validPay = entry => entry && validDate(entry.date) &&
@@ -79,12 +81,13 @@
   const validContribution = item => item && typeof item.id === "string" && item.id.length > 0 &&
     validDate(item.date) && validNumber(item.amount, 1000000, .01);
 
-  // State and backup validation. Keep one saved snapshot per calendar week.
+  // State and backup validation. Keep one saved snapshot per budget week.
   let selectedDate = today();
   let state = { version: 1, savings: { mode: "amount", value: 0, target: null }, drafts: [], history: [], purchases: [] };
 
   function validateBackup(data) {
-    if (data?.version !== 1 || !validSavingPlan(data.savings) || !validSchedule(data.paySchedule) ||
+    if (data?.version !== 1 ||
+        (data.weekStartsOn !== undefined && !validWeekStart(data.weekStartsOn)) || !validSavingPlan(data.savings) || !validSchedule(data.paySchedule) ||
         (data.savings.target !== null && !validNumber(data.savings.target, 100000000)) ||
         !Array.isArray(data.drafts) || !Array.isArray(data.history) || !Array.isArray(data.purchases) ||
         !data.drafts.every(validPay) ||
@@ -100,12 +103,16 @@
       throw new Error("Invalid savings or IRA data.");
     }
     const unique = (entries, key) => new Set(entries.map(key)).size === entries.length;
-    const weekKey = entry => monday(entry.date);
-    if (!unique(data.drafts, weekKey) || !unique(data.history, weekKey) || !unique(data.purchases, item => item.id) ||
+    if (!uniquePayWeeks(data, data.weekStartsOn ?? defaultWeekStart) || !unique(data.purchases, item => item.id) ||
         !unique(iraContributions, item => item.id)) {
       throw new Error("The backup contains duplicate records.");
     }
     return data;
+  }
+
+  function uniquePayWeeks(budget, weekday) {
+    return [budget.drafts, budget.history].every(entries =>
+      new Set(entries.map(entry => startOfWeek(entry.date, weekday))).size === entries.length);
   }
 
   function announce(message) {
@@ -138,8 +145,8 @@
   }
 
   function setWeek(entries, entry) {
-    const week = monday(entry.date);
-    const index = entries.findIndex(item => monday(item.date) === week);
+    const week = startOfWeek(entry.date);
+    const index = entries.findIndex(item => startOfWeek(item.date) === week);
     if (index < 0) entries.push(entry);
     else entries[index] = entry;
   }
@@ -171,6 +178,7 @@
   function fillSchedule() {
     schedule.frequency.value = state.paySchedule?.frequency ?? "weekly";
     schedule.date.value = state.paySchedule?.date ?? "";
+    schedule.weekStartsOn.value = state.weekStartsOn ?? defaultWeekStart;
   }
 
   function weeklyCost(item) {
@@ -200,8 +208,8 @@
   }
 
   function weekPay() {
-    const week = monday(selectedDate);
-    const byWeek = entry => monday(entry.date) === week;
+    const week = startOfWeek(selectedDate);
+    const byWeek = entry => startOfWeek(entry.date) === week;
     return state.drafts.find(byWeek) || state.history.find(byWeek);
   }
 
@@ -245,7 +253,7 @@
   }
 
   function renderDashboard() {
-    const start = monday(selectedDate);
+    const start = startOfWeek(selectedDate);
     const end = offsetDate(start, 6);
     $("week-label").textContent = displayDate(start) + " – " + displayDate(end);
     const upcomingPayday = nextPayday(state.paySchedule, today());
@@ -261,7 +269,7 @@
     const paycheck = payTotals(entry);
     const previousWeek = offsetDate(start, -7);
     const previousPaycheck = !editingPaycheck && !weekPay()
-      ? state.history.find(item => item.frequency === "biweekly" && monday(item.date) === previousWeek)
+      ? state.history.find(item => item.frequency === "biweekly" && startOfWeek(item.date) === previousWeek)
       : null;
     const previousNet = previousPaycheck ? payTotals(previousPaycheck).net : 0;
     const net = previousPaycheck ? Math.floor(previousNet / 2) : Math.ceil(paycheck.net / weeks);
@@ -450,7 +458,7 @@
     editingId = null;
     $("purchase-form").reset();
     purchase.title.setCustomValidity("");
-    const start = monday(selectedDate);
+    const start = startOfWeek(selectedDate);
     purchase.date.value = today() >= start && today() <= offsetDate(start, 6) ? today() : selectedDate;
     $("purchase-title").textContent = "Add a purchase";
     $("purchase-submit").textContent = "Add purchase";
@@ -595,9 +603,20 @@
     event.preventDefault();
     const frequency = schedule.frequency.value;
     const date = schedule.date.value || null;
-    if (!validCadence(frequency) || (date !== null && !validDate(date))) return;
+    const weekday = Number(schedule.weekStartsOn.value);
+    if (!validCadence(frequency) || (date !== null && !validDate(date)) || !validWeekStart(weekday)) return;
+    const weekChanged = weekday !== (state.weekStartsOn ?? defaultWeekStart);
+    if (weekChanged && !uniquePayWeeks(state, weekday)) {
+      announce("This start day would put more than one saved paycheck or draft in the same week. Choose another day.");
+      return;
+    }
     state.paySchedule = { frequency, date };
-    if (!editingPaycheck && !weekPay()) fillIncome();
+    state.weekStartsOn = weekday;
+    if (!editingPaycheck && (weekChanged || !weekPay())) fillIncome();
+    if (weekChanged && !editingId) {
+      const start = startOfWeek(selectedDate);
+      purchase.date.value = today() >= start && today() <= offsetDate(start, 6) ? today() : selectedDate;
+    }
     if (persist()) announce("Pay schedule saved.");
     renderDashboard();
   });
@@ -635,7 +654,7 @@
     selectedDate = income.date.value;
     fillIncome();
     if (!editingId) {
-      const start = monday(selectedDate);
+      const start = startOfWeek(selectedDate);
       purchase.date.value = today() >= start && today() <= offsetDate(start, 6) ? today() : selectedDate;
     }
     renderDashboard();
@@ -648,17 +667,17 @@
     const entry = readPay();
     if (!validPay(entry)) return;
     const previous = editingPaycheck;
-    const oldWeek = previous ? monday(previous.date) : null;
-    const newWeek = monday(entry.date);
+    const oldWeek = previous ? startOfWeek(previous.date) : null;
+    const newWeek = startOfWeek(entry.date);
     if (previous && oldWeek !== newWeek) {
-      const occupied = [...state.history, ...state.drafts].some(item => monday(item.date) === newWeek);
+      const occupied = [...state.history, ...state.drafts].some(item => startOfWeek(item.date) === newWeek);
       if (occupied) {
         income.date.setCustomValidity("That week already has paycheck data. Choose another date.");
         income.date.reportValidity();
         return;
       }
-      state.history = state.history.filter(item => monday(item.date) !== oldWeek);
-      state.drafts = state.drafts.filter(item => monday(item.date) !== oldWeek);
+      state.history = state.history.filter(item => startOfWeek(item.date) !== oldWeek);
+      state.drafts = state.drafts.filter(item => startOfWeek(item.date) !== oldWeek);
     }
     const plan = previous ? previous.savingPlan : { mode: state.savings.mode, value: state.savings.value };
     const saved = plan ? paycheckSavings(entry, plan) : previous.saved;
@@ -714,11 +733,11 @@
     refresh();
   });
 
-  // Reset affects the current calendar week. Backups include all records and drafts.
+  // Reset affects the current budget week. Backups include all records and drafts.
   $("reset").addEventListener("click", () => {
-    if (!window.confirm("Clear hours and one-time purchases for the current calendar week? Saved history will be kept.")) return;
+    if (!window.confirm("Clear hours and one-time purchases for the current budget week? Saved history will be kept.")) return;
     selectedDate = today();
-    const start = monday(selectedDate);
+    const start = startOfWeek(selectedDate);
     const end = offsetDate(start, 6);
     editingPaycheck = null;
     income.date.setCustomValidity("");
