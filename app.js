@@ -350,7 +350,7 @@
     scroll.setAttribute("aria-label", "Scrollable paycheck history");
     const table = node("table");
     const headings = table.createTHead().insertRow();
-    for (const label of ["Payday", "Frequency", "Hours", "Gross", "Taxes", "Net", "Savings", "Actions"]) {
+    for (const label of ["Payday", "Actions", "Frequency", "Hours", "Gross", "Taxes", "Net", "Savings"]) {
       const heading = node("th", label);
       heading.scope = "col";
       headings.append(heading);
@@ -359,10 +359,7 @@
     for (const entry of [...state.history].sort((a, b) => b.date.localeCompare(a.date))) {
       const { gross, tax, net } = payTotals(entry);
       const row = body.insertRow();
-      for (const value of [displayDate(entry.date), payCadences[entry.frequency ?? "weekly"], entry.hours,
-        money(gross), money(tax), money(net), money(entry.saved)]) {
-        row.insertCell().textContent = value;
-      }
+      row.insertCell().textContent = displayDate(entry.date);
       const edit = node("button", "Edit");
       edit.type = "button";
       edit.setAttribute("aria-label", "Edit paycheck for " + displayDate(entry.date));
@@ -383,6 +380,10 @@
       const actions = node("div", undefined, "actions");
       actions.append(edit, remove);
       row.insertCell().append(actions);
+      for (const value of [payCadences[entry.frequency ?? "weekly"], entry.hours,
+        money(gross), money(tax), money(net), money(entry.saved)]) {
+        row.insertCell().textContent = value;
+      }
     }
     scroll.append(table);
     container.append(scroll);
