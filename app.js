@@ -293,7 +293,14 @@
     }, 0);
     $("extra-income-summary").hidden = extra === 0;
     $("extra-income-summary").textContent = "Net Pay includes " + money(extra) + " in extra income this week.";
-    const saving = weeklySavings(net);
+    const savedPaycheck = editingPaycheck ?? state.history.find(item => startOfWeek(item.date) === start);
+    let saving = weeklySavings(net);
+    if (previousPaycheck) {
+      saving = Math.floor(previousPaycheck.saved / 2);
+    } else if (savedPaycheck) {
+      const recorded = editingPaycheck?.savingPlan ? paycheckSavings(entry, editingPaycheck.savingPlan) : savedPaycheck.saved;
+      saving = Math.ceil(recorded / (editingPaycheck ? weeks : payWeeks(savedPaycheck)));
+    }
     const totals = budgetExpenses(start, end);
     const expense = Object.values(totals).reduce((sum, value) => sum + value, 0);
     const iraThisWeek = iraTotal(item => item.date >= start && item.date <= end);
@@ -310,6 +317,7 @@
     const saved = savedTotal();
     const target = cents(state.savings.target ?? 0);
     $("saved-total").value = money(saved);
+    $("overview-savings-balance").textContent = "Recorded balance " + money(saved);
     $("goal").hidden = target === 0;
     if (target > 0) {
       $("goal-progress").max = target;
