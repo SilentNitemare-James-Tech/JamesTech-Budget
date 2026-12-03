@@ -350,7 +350,7 @@
     scroll.setAttribute("aria-label", "Scrollable paycheck history");
     const table = node("table");
     const headings = table.createTHead().insertRow();
-    for (const label of ["Payday", "Frequency", "Hours", "Gross", "Taxes", "Net", "Savings", "Action"]) {
+    for (const label of ["Payday", "Frequency", "Hours", "Gross", "Taxes", "Net", "Savings", "Actions"]) {
       const heading = node("th", label);
       heading.scope = "col";
       headings.append(heading);
@@ -376,10 +376,32 @@
         activateView("income");
         income.date.focus();
       });
-      row.insertCell().append(edit);
+      const remove = node("button", "Delete");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "Delete paycheck for " + displayDate(entry.date));
+      remove.addEventListener("click", () => deletePaycheck(entry));
+      const actions = node("div", undefined, "actions");
+      actions.append(edit, remove);
+      row.insertCell().append(actions);
     }
     scroll.append(table);
     container.append(scroll);
+  }
+
+  function deletePaycheck(entry) {
+    if (!window.confirm("Delete the paycheck for " + displayDate(entry.date) + " and clear its week’s income draft?")) return;
+    const week = startOfWeek(entry.date);
+    state.history = state.history.filter(item => item !== entry);
+    state.drafts = state.drafts.filter(item => startOfWeek(item.date) !== week);
+    if (editingPaycheck === entry) {
+      editingPaycheck = null;
+      income.date.setCustomValidity("");
+    }
+    if (!editingPaycheck && startOfWeek(selectedDate) === week) fillIncome();
+    if (persist()) announce("Paycheck deleted.");
+    refresh();
+    $("history").querySelector("button")?.focus();
+    if (state.history.length === 0) document.querySelector('[data-view="history"]').focus();
   }
 
   // Purchase lists, category totals, and editing.
