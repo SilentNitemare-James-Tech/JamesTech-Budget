@@ -121,18 +121,19 @@ th:first-child, td:first-child { text-align: left; padding-left: 0; }
 
 /* Console theme and section navigation */
 :root {
-  --bg: #080d15;
-  --panel: #101a27;
-  --border: #293b50;
+  --bg: #101a2a;
+  --panel: #17283b;
+  --border: #3a5470;
   --text: #e9f3ff;
-  --muted: #a5bacd;
+  --muted: #bed0e4;
   --green: #73f0c8;
-  --signal: #71d9ff;
+  --signal: #91e5ff;
   --mono: "IBM Plex Mono", Consolas, monospace;
 }
 body {
   min-height: 100vh;
-  background: radial-gradient(ellipse at 50% -15%, #1c334d 0, transparent 53%), var(--bg);
+  background: radial-gradient(ellipse at 72% -12%, #2c527a 0, transparent 53%),
+              radial-gradient(ellipse at 0% 72%, #1d3a4a 0, transparent 48%), var(--bg);
 }
 body::before {
   content: "";
@@ -158,8 +159,8 @@ body::before {
 .console-nav { display: flex; gap: 7px; flex-wrap: wrap; margin-top: 22px; }
 .console-nav button {
   flex: 1 0 auto;
-  background: #0d1825;
-  border-radius: 4px 4px 0 0;
+  background: #182a40;
+  border-radius: 10px;
   font-family: var(--mono);
   font-size: .78rem;
   letter-spacing: .045em;
@@ -168,23 +169,34 @@ body::before {
 .console-nav button:hover { background: #172b40; color: var(--text); }
 .console-nav button[aria-current="page"] {
   color: #c6f4ff;
-  background: #142b40;
+  background: #224764;
   border-color: #547e97;
   box-shadow: inset 0 -2px var(--signal);
 }
-#view-progress { height: 3px; margin-top: 6px; overflow: hidden; background: #26394c; }
-#view-progress span { display: block; width: 100%; height: 100%; transform: scaleX(0); transform-origin: left; }
-#view-progress.running span { background: var(--signal); box-shadow: 0 0 12px var(--signal); animation: console-scan 240ms ease-out both; }
-@keyframes console-scan { from { transform: scaleX(.06); } to { transform: scaleX(1); } }
-@media (prefers-reduced-motion: reduce) { #view-progress.running span { animation: none; } }
+.console-view:not([hidden]) { animation: section-in 320ms cubic-bezier(.2, .8, .2, 1) both; }
+@keyframes section-in {
+  from { opacity: .4; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+button { transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, transform 180ms ease; }
+@media (hover: hover) { button:hover:not(:disabled) { transform: translateY(-1px); } }
+@media (prefers-reduced-motion: reduce) {
+  .console-view:not([hidden]) { animation: none; }
+  button { transition: none; }
+  button:hover:not(:disabled) { transform: none; }
+}
 .screen-heading { margin-top: 21px; }
 .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.summary article, .panel { border-radius: 6px; background: linear-gradient(145deg, #142131, #0d1722); }
-.summary .hero { background: linear-gradient(122deg, #173b48, #10212e 72%); border-color: #456f7d; }
+.summary article, .panel {
+  border-radius: 14px;
+  background: linear-gradient(145deg, #20354c, #152438);
+  box-shadow: 0 12px 26px #080f1b35;
+}
+.summary .hero { background: linear-gradient(122deg, #235065, #1b3549 72%); border-color: #568a9a; }
 .summary output, .subtotal, .inline-total output { font-family: var(--mono); }
 .spending { margin-top: 16px; }
 .spending .legend { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px 22px; }
-button, input, select { border-radius: 4px; }
+button, input, select { border-radius: 8px; }
 .primary { background: #a1e8ff; border-color: #a1e8ff; color: #0a2230; }
 .primary:hover { background: #c7f3ff; }
 .account-feedback:not(:has(#account-status:empty)) { margin-top: 12px; }
@@ -205,7 +217,8 @@ button, input, select { border-radius: 4px; }
 }
 
 /* Pay schedule and paycheck history */
-#income-allocation { margin: 0 0 10px; }
+#income-allocation, #extra-income-summary { margin: 0 0 10px; }
+.entry-help { margin-bottom: 12px; }
 .savings-heading {
   margin-top: 21px;
   padding-top: 16px;

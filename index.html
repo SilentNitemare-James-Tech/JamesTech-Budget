@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Plan your weekly income, savings, and spending.">
   <title>JamesTech Budget</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=income-savings">
   <script src="cloud-config.js" defer></script>
-  <script src="app.js?v=history-actions" defer></script>
+  <script src="app.js?v=income-savings" defer></script>
 </head>
 <body>
   <div class="watermark" aria-hidden="true">jamestech</div>
@@ -57,7 +57,6 @@
       <button type="button" data-view="projections">Projections</button>
       <button type="button" data-view="history">History</button>
     </nav>
-    <div id="view-progress" aria-hidden="true"><span></span></div>
     <section class="console-view" data-screen="dashboard" aria-label="Overview">
     <!-- Weekly dashboard -->
     <div class="intro">
@@ -65,6 +64,7 @@
       <button id="reset" type="button">Reset week</button>
     </div>
 
+    <p id="extra-income-summary" class="muted" hidden></p>
     <p id="income-allocation" class="muted" hidden></p>
     <section class="summary" aria-label="Weekly summary">
       <article class="hero"><h2>Free Money</h2><output id="free-money">$0.00</output><p id="free-caption">Available after savings and expenses</p></article>
@@ -120,14 +120,44 @@
         </form>
         <h2 class="savings-heading">Savings goal</h2>
         <form id="savings-form" class="fields">
-          <label>Save each week<select name="mode"><option value="amount">Fixed dollar amount</option><option value="percent">Percent of net pay</option></select></label>
+          <label>Save each week<select name="mode"><option value="amount">Fixed dollar amount</option><option value="percent">Percent of paycheck net pay</option></select></label>
           <label><span id="saving-label">Weekly amount ($)</span><input name="value" type="number" min="0" max="1000000" step=".01" inputmode="decimal" required></label>
           <label>Goal target ($), optional<input name="target" type="number" min="0" max="100000000" step=".01" inputmode="decimal" placeholder="e.g. 2000"></label>
         </form>
-        <div class="inline-total"><span>Saved across logged weeks</span><output id="saved-total">$0.00</output></div>
+        <div class="inline-total"><span>Recorded savings balance</span><output id="saved-total">$0.00</output></div>
         <div id="goal" hidden><progress id="goal-progress" value="0" max="1" aria-label="Savings goal progress"></progress><p id="goal-caption" class="muted"></p></div>
       </section>
 
+    </div>
+
+    <div class="overview">
+      <section class="panel">
+        <h2>Extra income</h2>
+        <form id="extra-income-form" class="fields">
+          <div class="fields two">
+            <label>Source<input name="title" required maxlength="100" placeholder="e.g. Side job"></label>
+            <label>Take-home amount ($)<input name="amount" type="number" min=".01" max="1000000" step=".01" inputmode="decimal" required></label>
+            <label>Date<input name="date" type="date" min="1900-01-01" max="9998-12-31" required></label>
+            <label>Frequency<select name="frequency"><option value="">One-time</option><option value="weekly">Weekly</option><option value="biweekly">Every 2 weeks</option><option value="monthly">Monthly</option></select></label>
+          </div>
+          <p class="muted">Recurring income counts toward your budget as a weekly average.</p>
+          <div class="actions"><button type="submit" class="primary">Add income</button><button type="button" hidden>Cancel</button></div>
+        </form>
+        <ul class="entries" id="extra-income-list" aria-label="Extra income entries"></ul>
+      </section>
+      <section class="panel">
+        <h2>Manual savings</h2>
+        <p class="muted entry-help">Log an existing balance or money you saved outside your paycheck plan.</p>
+        <form id="manual-savings-form" class="fields">
+          <div class="fields two">
+            <label>Description<input name="title" required maxlength="100" placeholder="e.g. Starting balance"></label>
+            <label>Amount ($)<input name="amount" type="number" min=".01" max="1000000" step=".01" inputmode="decimal" required></label>
+            <label>Date<input name="date" type="date" min="1900-01-01" max="9998-12-31" required></label>
+          </div>
+          <div class="actions"><button type="submit" class="primary">Add savings</button><button type="button" hidden>Cancel</button></div>
+        </form>
+        <ul class="entries" id="manual-savings-list" aria-label="Manual savings entries"></ul>
+      </section>
     </div>
 
     </section>

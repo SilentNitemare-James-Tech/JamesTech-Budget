@@ -18,6 +18,7 @@
   const projection = $("projection-form").elements;
   const purchase = $("purchase-form").elements;
   const lists = [];
+  const newId = () => window.crypto.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2);
   let editingId = null;
   let editingPaycheck = null;
 
@@ -81,6 +82,11 @@
   const validContribution = item => item && typeof item.id === "string" && item.id.length > 0 &&
     validDate(item.date) && validNumber(item.amount, 1000000, .01);
 
+  const validNamedAmount = item => validContribution(item) && typeof item.title === "string" &&
+    item.title.trim().length > 0 && item.title.length <= 100;
+  const validExtraIncome = item => validNamedAmount(item) &&
+    (item.frequency === null || Object.hasOwn(frequencies, item.frequency));
+
   // State and backup validation. Keep one saved snapshot per budget week.
   let selectedDate = today();
   let state = { version: 1, savings: { mode: "amount", value: 0, target: null }, drafts: [], history: [], purchases: [] };
@@ -97,14 +103,16 @@
         !data.purchases.every(validPurchase)) {
       throw new Error("Invalid JamesTech Budget backup.");
     }
-    const { iraContributions = [], projections = defaultProjection } = data;
+    const { iraContributions = [], extraIncome = [], manualSavings = [], projections = defaultProjection } = data;
     if (!Array.isArray(iraContributions) || !iraContributions.every(validContribution) ||
+        !Array.isArray(extraIncome) || !extraIncome.every(validExtraIncome) ||
+        !Array.isArray(manualSavings) || !manualSavings.every(validNamedAmount) ||
         !projections || !Object.entries(projectionFields).every(([field, valid]) => valid(projections[field]))) {
       throw new Error("Invalid savings or IRA data.");
     }
     const unique = (entries, key) => new Set(entries.map(key)).size === entries.length;
     if (!uniquePayWeeks(data, data.weekStartsOn ?? defaultWeekStart) || !unique(data.purchases, item => item.id) ||
-        !unique(iraContributions, item => item.id)) {
+        ![iraContributions, extraIncome, manualSavings].every(entries => unique(entries, item => item.id))) {
       throw new Error("The backup contains duplicate records.");
     }
     return data;
@@ -181,7 +189,7 @@
     schedule.weekStartsOn.value = state.weekStartsOn ?? defaultWeekStart;
   }
 
-  function weeklyCost(item) {
+  function weeklyAmount(item) {
     const cost = cents(item.amount);
     if (item.frequency === "biweekly") return Math.round(cost / 2);
     if (item.frequency === "monthly") return Math.round(cost * 12 / 52);
@@ -192,7 +200,7 @@
     const totals = Object.fromEntries(categories.map(category => [category, 0]));
     for (const item of state.purchases) {
       const inScope = item.date <= end && (item.type === "Recurring" || item.date >= start);
-      if (inScope) totals[item.category] += weeklyCost(item);
+      if (inScope) totals[item.category] += weeklyAmount(item);
     }
     return totals;
   }
@@ -248,7 +256,7 @@
 
   function updateSavingsField() {
     const percent = savings.mode.value === "percent";
-    $("saving-label").textContent = percent ? "Share of net pay (%)" : "Weekly amount ($)";
+    $("saving-label").textContent = percent ? "Share of paycheck net pay (%)" : "Weekly amount ($)";
     savings.value.max = percent ? 100 : 1000000;
   }
 
@@ -279,14 +287,20 @@
         ? "Net Pay includes the second half of the " + displayDate(previousPaycheck.date) + " paycheck."
         : "Net Pay shows this week’s share of your two-week paycheck.";
     }
+    const extra = (state.extraIncome ?? []).reduce((sum, item) => {
+      const inScope = item.date <= end && (item.frequency !== null || item.date >= start);
+      return inScope ? sum + weeklyAmount(item) : sum;
+    }, 0);
+    $("extra-income-summary").hidden = extra === 0;
+    $("extra-income-summary").textContent = "Net Pay includes " + money(extra) + " in extra income this week.";
     const saving = weeklySavings(net);
     const totals = budgetExpenses(start, end);
     const expense = Object.values(totals).reduce((sum, value) => sum + value, 0);
     const iraThisWeek = iraTotal(item => item.date >= start && item.date <= end);
-    const free = net - saving - expense - iraThisWeek;
+    const free = net + extra - saving - expense - iraThisWeek;
     $("gross-pay").value = money(paycheck.gross);
     $("paycheck-net").value = money(paycheck.net);
-    $("net-pay").value = money(net);
+    $("net-pay").value = money(net + extra);
     $("weekly-saving").value = money(saving + iraThisWeek);
     $("total-expenses").value = money(expense);
     $("free-money").value = money(free);
@@ -444,12 +458,12 @@
     totals.replaceChildren();
     const categoryCosts = Object.fromEntries(categories.map(category => [category, 0]));
     for (const item of rows) {
-      categoryCosts[item.category] += weeklyCost(item);
+      categoryCosts[item.category] += weeklyAmount(item);
       const row = node("li");
       const heading = node("div", undefined, "entry-head");
       heading.append(node("strong", item.title), node("span", money(cents(item.amount)), "entry-amount"));
       const details = [item.category, displayDate(item.date)];
-      if (type === "Recurring") details.push(frequencies[item.frequency], money(weeklyCost(item)) + "/week");
+      if (type === "Recurring") details.push(frequencies[item.frequency], money(weeklyAmount(item)) + "/week");
       row.append(heading, node("p", details.join(" · "), "muted"));
       const actions = node("div", undefined, "actions");
       const edit = node("button", "Edit");
@@ -510,7 +524,8 @@
     refresh();
   }
 
-  const savedTotal = () => state.history.reduce((sum, item) => sum + item.saved, 0);
+  const savedTotal = () => state.history.reduce((sum, item) => sum + item.saved, 0) +
+    (state.manualSavings ?? []).reduce((sum, item) => sum + cents(item.amount), 0);
   const contributions = () => state.iraContributions ?? [];
 
   function iraTotal(include = () => true) {
@@ -588,7 +603,7 @@
   $("ira-form").addEventListener("submit", event => {
     event.preventDefault();
     const item = {
-      id: window.crypto.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2),
+      id: newId(),
       amount: ira.amount.valueAsNumber,
       date: ira.date.value
     };
@@ -613,7 +628,93 @@
     });
   }
 
+  function setupMoneyEntries(key, prefix, label, valid, emptyMessage) {
+    const form = $(prefix + "-form");
+    const fields = form.elements;
+    const list = $(prefix + "-list");
+    const save = form.querySelector('button[type="submit"]');
+    const cancel = form.querySelector('button[type="button"]');
+    let editing = null;
+
+    function reset() {
+      editing = null;
+      form.reset();
+      fields.date.value = today();
+      if (!fields.frequency) fields.date.max = today();
+      save.textContent = "Add " + label;
+      cancel.hidden = true;
+    }
+
+    function render() {
+      const entries = [...(state[key] ?? [])].sort((a, b) => b.date.localeCompare(a.date));
+      list.replaceChildren();
+      if (!entries.length) list.append(node("li", emptyMessage, "muted"));
+      for (const item of entries) {
+        const row = node("li");
+        const heading = node("div", undefined, "entry-head");
+        heading.append(node("strong", item.title), node("span", money(cents(item.amount)), "entry-amount"));
+        const details = [displayDate(item.date)];
+        if (item.frequency) details.push(frequencies[item.frequency]);
+        const actions = node("div", undefined, "actions");
+        const edit = node("button", "Edit");
+        edit.type = "button";
+        edit.setAttribute("aria-label", "Edit " + item.title);
+        edit.addEventListener("click", () => {
+          editing = item.id;
+          fields.title.value = item.title;
+          fields.amount.value = item.amount;
+          fields.date.value = item.date;
+          if (fields.frequency) fields.frequency.value = item.frequency ?? "";
+          save.textContent = "Save changes";
+          cancel.hidden = false;
+          fields.title.focus();
+        });
+        const remove = node("button", "Delete");
+        remove.type = "button";
+        remove.setAttribute("aria-label", "Delete " + item.title);
+        remove.addEventListener("click", () => {
+          if (!window.confirm("Delete " + item.title + "?")) return;
+          state[key] = state[key].filter(entry => entry.id !== item.id);
+          if (editing === item.id) reset();
+          if (persist()) announce("Entry deleted.");
+          refresh();
+          save.focus();
+        });
+        actions.append(edit, remove);
+        row.append(heading, node("p", details.join(" · "), "muted"), actions);
+        list.append(row);
+      }
+    }
+
+    cancel.addEventListener("click", () => {
+      reset();
+      fields.title.focus();
+    });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const item = { id: editing ?? newId(), title: fields.title.value.trim(),
+        amount: fields.amount.valueAsNumber, date: fields.date.value };
+      if (fields.frequency) item.frequency = fields.frequency.value || null;
+      if (!valid(item) || (!fields.frequency && item.date > today())) {
+        announce("Enter a valid name, amount, and date.");
+        return;
+      }
+      const entries = state[key] ?? [];
+      state[key] = editing ? entries.map(entry => entry.id === editing ? item : entry) : [...entries, item];
+      reset();
+      if (persist()) announce("Entry saved.");
+      refresh();
+    });
+    return { reset, render };
+  }
+
+  const moneyEntries = [
+    setupMoneyEntries("extraIncome", "extra-income", "income", validExtraIncome, "No extra income logged."),
+    setupMoneyEntries("manualSavings", "manual-savings", "savings", validNamedAmount, "No manual savings logged.")
+  ];
+
   function refresh() {
+    moneyEntries.forEach(entries => entries.render());
     renderIra();
     renderProjections();
     renderDashboard();
@@ -649,7 +750,7 @@
     income.date.setCustomValidity("");
     fillIncome();
     renderDashboard();
-    changeView("history");
+    activateView("history");
   });
 
   // Connect form events and persist valid edits as they happen.
@@ -712,7 +813,7 @@
     if (!editingId) purchase.date.value = entry.date;
     if (persist()) announce(previous ? "Saved paycheck updated." : "Paycheck added to history.");
     refresh();
-    if (previous) changeView("history");
+    if (previous) activateView("history");
   });
 
   $("savings-form").addEventListener("submit", event => event.preventDefault());
@@ -742,7 +843,7 @@
       return;
     }
     const item = {
-      id: editingId ?? (window.crypto.randomUUID?.() ?? Date.now() + "-" + Math.random().toString(36).slice(2)),
+      id: editingId ?? newId(),
       title, amount: purchase.amount.valueAsNumber, category: purchase.category.value,
       date: purchase.date.value, type: purchase.type.value,
       frequency: purchase.type.value === "Recurring" ? purchase.frequency.value : null
@@ -809,6 +910,7 @@
     fillSavings();
     fillProjection();
     fillSchedule();
+    moneyEntries.forEach(entries => entries.reset());
     clearPurchase();
     if (persist()) announce("Backup restored.");
     refresh();
@@ -817,38 +919,17 @@
   // Console navigation keeps the entire budget in memory while switching views.
   const viewButtons = [...document.querySelectorAll("[data-view]")];
   const viewPanels = [...document.querySelectorAll("[data-screen]")];
-  let currentView = "dashboard";
-  let viewTimer;
 
   function activateView(view) {
-    clearTimeout(viewTimer);
     for (const panel of viewPanels) panel.hidden = panel.dataset.screen !== view;
     for (const button of viewButtons) {
       if (button.dataset.view === view) button.setAttribute("aria-current", "page");
       else button.removeAttribute("aria-current");
     }
-    currentView = view;
-  }
-
-  function changeView(view) {
-    clearTimeout(viewTimer);
-    const progress = $("view-progress");
-    progress.classList.remove("running");
-    if (view === currentView || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      activateView(view);
-      return;
-    }
-    // Restart the scan animation even after a rapid second selection.
-    void progress.offsetWidth;
-    progress.classList.add("running");
-    viewTimer = setTimeout(() => {
-      activateView(view);
-      progress.classList.remove("running");
-    }, 240);
   }
 
   for (const button of viewButtons) {
-    button.addEventListener("click", () => changeView(button.dataset.view));
+    button.addEventListener("click", () => activateView(button.dataset.view));
   }
 
   function showLogin(visible) {
@@ -900,6 +981,7 @@
     fillSavings();
     fillProjection();
     fillSchedule();
+    moneyEntries.forEach(entries => entries.reset());
     clearPurchase();
     refresh();
   }
@@ -1109,6 +1191,7 @@
   fillSavings();
   fillProjection();
   fillSchedule();
+  moneyEntries.forEach(entries => entries.reset());
   fillCategories(purchase.category);
   clearPurchase();
   buildLists();
